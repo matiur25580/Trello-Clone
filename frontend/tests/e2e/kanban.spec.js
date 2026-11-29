@@ -122,17 +122,13 @@ test('registration completes the email OTP flow and creates a Member account', a
   await page.getByRole('button', { name: 'Send verification code' }).click();
 
   await expect(page.getByText('Enter the six-digit code sent to new.member@example.test')).toBeVisible();
-  for (let digit = 1; digit <= 6; digit += 1) {
-    await page.getByLabel('Verification digit ' + digit).fill(String(digit === 6 ? 6 : digit));
-  }
-  // The mock accepts only the known test OTP; retry with the accepted code in all six fields.
   const acceptedOtp = '123456';
   for (let digit = 1; digit <= 6; digit += 1) {
     await page.getByLabel('Verification digit ' + digit).fill(acceptedOtp[digit - 1]);
   }
   await page.getByRole('button', { name: 'Verify & Register' }).click();
 
-  await expect(page).toHaveURL(/\\/success$/);
+  await expect(page).toHaveURL(/\/success$/);
   await expect(page.getByRole('heading', { name: 'Welcome, New Browser Member (Member)!' })).toBeVisible();
   await expect(page.getByText('TM-NEWUSER01')).toBeVisible();
   expect(state.registrationPayload).toMatchObject({
