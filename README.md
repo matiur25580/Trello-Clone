@@ -25,7 +25,7 @@ A Trello-inspired Kanban application built with React, Vite, Express and MongoDB
 | Database | MongoDB, Mongoose |
 | Authentication | bcryptjs, JWT HttpOnly cookies, CSRF token, HMAC OTP |
 | Email | Nodemailer with configurable SMTP |
-| CI | GitHub Actions, npm clean installs, dependency audits, backend integration tests, frontend ESLint and production build |
+| CI | GitHub Actions, npm clean installs, dependency audits, backend integration tests, Playwright browser E2E, frontend ESLint and production build |
 
 ## Repository layout
 
@@ -138,7 +138,7 @@ npm test
 node --check server.cjs
 ```
 
-CI also runs clean dependency installs, low-severity-or-higher dependency audit gates, backend integration tests and syntax checks, frontend ESLint and a production build.
+CI also runs clean dependency installs, low-severity-or-higher dependency audit gates, backend integration tests and syntax checks, Playwright Chromium browser E2E tests, frontend ESLint and a production build.
 
 ## Security notes and remaining work
 
@@ -146,7 +146,7 @@ This repository is not yet a production-certified service. Current limitations i
 
 - Cookie sessions require HTTPS in production. If frontend and API are on different sites, configure `COOKIE_SAME_SITE=none`; browsers may still restrict third-party cookies, so a same-site custom domain is preferable.
 - Workspace member invitation/management, granular board roles, refresh-token rotation, password recovery, MFA and audit history are not implemented yet.
-- API integration tests run against an ephemeral MongoDB replica set in CI. Browser-level end-to-end tests are not yet configured.
+- API integration tests run against an ephemeral MongoDB replica set in CI. Playwright browser E2E tests cover login, email-OTP registration, protected dashboard access, Viewer read-only behavior, and board/list/card/checklist workflows against mocked API responses. They validate browser/frontend behavior, not live SMTP delivery or the deployed MongoDB/API environment.
 - SMTP delivery, production database permissions, backups, TLS, monitoring and deployment configuration must be validated in the target environment.
 
 Do not use real sensitive information until these controls and the deployment environment have been independently verified.
