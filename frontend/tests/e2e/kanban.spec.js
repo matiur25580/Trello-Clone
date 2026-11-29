@@ -17,6 +17,8 @@ async function installApiMocks(page, { authenticated = true, role = 'Member' } =
     boards: [],
     lists: [],
     cards: [],
+    otpRequested: false,
+    registrationPayload: null,
   };
 
   await page.route('**/api/**', async route => {
@@ -30,6 +32,21 @@ async function installApiMocks(page, { authenticated = true, role = 'Member' } =
       body: JSON.stringify(body),
     });
 
+    if (path === '/api/auth/send-otp' && method === 'POST') {
+      state.otpRequested = true;
+      return route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ success: true, message: 'If the address is eligible, a verification code will be sent.' }) });
+    }
+    if (path === '/api/auth/register' && method === 'POST') {
+      state.registrationPayload = request.postDataJSON();
+      if (!state.otpRequested || state.registrationPayload.otp !== '123456') {
+        return route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ message: 'Invalid or expired verification code.' }) });
+      }
+      return route.fulfill({
+        status: 201,
+        contentType: 'application/json',
+        body: JSON.stringify({ success: true, message: 'Registration successful.', fullName: state.registrationPayload.fullName, role: 'Member', uniqueId: 'TM-NEWUSER01' }),
+      });
+    }
     if (path === '/api/auth/login' && method === 'POST') {
       state.authenticated = true;
       return json({ success: true, csrfToken: 'test-csrf-token', user: { ...user, role } });
@@ -93,6 +110,34 @@ async function installApiMocks(page, { authenticated = true, role = 'Member' } =
 
   return state;
 }
+
+test('registration completes the email OTP flow and creates a Member account', async ({ page }) => {
+  const state = await installApiMocks(page, { authenticated: false });
+  await page.goto('/register');
+
+  await page.getByLabel('Full name').fill('New Browser Member');
+  await page.getByLabel('Email').fill('new.member@example.test');
+  await page.getByRole('textbox', { name: 'Password', exact: true }).fill('correct-horse-battery-2026');
+  await page.getByLabel('Confirm password').fill('correct-horse-battery-2026');
+  await page.getByRole('button', { name: 'Send verification code' }).click();
+
+  await expect(page.getByText('Enter the six-digit code sent to new.member@example.test')).toBeVisible();
+  const acceptedOtp = '123456';
+  for (let digit = 1; digit <= 6; digit += 1) {
+    await page.getByLabel('Verification digit ' + digit).fill(acceptedOtp[digit - 1]);
+  }
+  await page.getByRole('button', { name: 'Verify & Register' }).click();
+
+  await expect(page).toHaveURL(/\/success$/);
+  await expect(page.getByRole('heading', { name: 'Welcome, New Browser Member (Member)!' })).toBeVisible();
+  await expect(page.getByText('TM-NEWUSER01')).toBeVisible();
+  expect(state.registrationPayload).toMatchObject({
+    fullName: 'New Browser Member',
+    email: 'new.member@example.test',
+    otp: '123456',
+  });
+  expect(state.registrationPayload).not.toHaveProperty('role');
+});
 
 test('successful sign-in loads the authenticated board dashboard', async ({ page }) => {
   await installApiMocks(page);
