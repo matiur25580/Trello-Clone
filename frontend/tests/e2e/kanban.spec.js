@@ -117,7 +117,7 @@ test('registration completes the email OTP flow and creates a Member account', a
 
   await page.getByLabel('Full name').fill('New Browser Member');
   await page.getByLabel('Email').fill('new.member@example.test');
-  await page.getByLabel('Password').fill('correct-horse-battery-2026');
+  await page.getByRole('textbox', { name: 'Password', exact: true }).fill('correct-horse-battery-2026');
   await page.getByLabel('Confirm password').fill('correct-horse-battery-2026');
   await page.getByRole('button', { name: 'Send verification code' }).click();
 
