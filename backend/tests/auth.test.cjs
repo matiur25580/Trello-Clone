@@ -98,3 +98,20 @@ test('cookie sessions require a matching CSRF token on state-changing requests',
     User.findById = original;
   }
 });
+
+test('authentication forwards user database failures to centralized error handling', async () => {
+  const original = User.findById;
+  const databaseError = new Error('MongoDB unavailable');
+  try {
+    User.findById = () => ({ select: () => Promise.reject(databaseError) });
+    const req = { headers: { authorization: 'Bearer ' + token() } };
+    const res = response();
+    let forwarded;
+    await authenticate()(req, res, error => { forwarded = error; });
+    assert.equal(forwarded, databaseError);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body, null);
+  } finally {
+    User.findById = original;
+  }
+});
