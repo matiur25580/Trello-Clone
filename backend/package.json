@@ -14,8 +14,8 @@
     "dotenv": "^18.0.10",
     "express": "^4.19.2",
     "jsonwebtoken": "^9.0.3",
-    "nodemailer": "^10.6.1",
-    "mongoose": "^9.13.1"
+    "nodemailer": "^10.6.3",
+    "mongoose": "^9.13.2"
   },
   "devDependencies": {
     "mongodb-memory-server": "^11.4.0"
