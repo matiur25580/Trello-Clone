@@ -9,7 +9,7 @@ const dateValue=value=>value?new Date(value).toISOString().slice(0,10):'';
 export default function BoardWorkspace({user}){
   const [permissions,setPermissions]=useState(null);
   const readOnly=user?.role==='Viewer'||permissions?.canEdit===false;
-  const canComment=permissions?.canComment===true;
+  const canComment=permissions?.canComment===true&&user?.role!=='Viewer';
   const {boardId}=useParams();const navigate=useNavigate();
   const [board,setBoard]=useState(null);const [boardTitle,setBoardTitle]=useState('');const [lists,setLists]=useState([]);const [cards,setCards]=useState({});const [comments,setComments]=useState({});const [commentDrafts,setCommentDrafts]=useState({});const [listTitle,setListTitle]=useState('');const [listEdits,setListEdits]=useState({});const [cardTitles,setCardTitles]=useState({});const [editingCard,setEditingCard]=useState(null);const [message,setMessage]=useState('');const [loading,setLoading]=useState(true);const [saving,setSaving]=useState(false);
   const request=useCallback(async(path,options)=>{const response=await apiFetch(path,options);const data=await response.json().catch(()=>({}));if(response.status===401){navigate('/login');throw new Error('Your session expired.');}if(!response.ok)throw new Error(data.message||'Request failed.');return data;},[navigate]);
