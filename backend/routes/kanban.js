@@ -223,7 +223,7 @@ router.get('/cards/:id/comments', async (req, res, next) => {
     if (!card || !list || !board) return res.status(404).json({ success: false, message: 'Card not found.' });
     const comments = await CardComment.find({ card: card._id })
       .sort({ createdAt: -1, _id: -1 }).limit(100)
-      .populate('author', 'fullName email').lean();
+      .populate('author', 'fullName').lean();
     return res.json({ success: true, comments });
   } catch (error) { return next(error); }
 });
