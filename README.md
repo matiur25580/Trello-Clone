@@ -11,6 +11,7 @@ A Trello-inspired Kanban application built with React, Vite, Express and MongoDB
 - Authentication limits are stored atomically in MongoDB and shared across API instances; OTP and login routes have additional per-account limits.
 - Legacy board ownership and explicit membership checks, plus live workspace-role authorization for workspace-scoped board/list/card operations.
 - Workspace-aware board directory with personal/workspace filters and search across board titles, descriptions and workspace names; workspace labels remain visible to read-only members.
+- Workspace-scoped card comments with server-enforced role permissions, authenticated authorship, timestamps and bounded comment history.
 - Server-side field allowlists and same-board validation for card updates and moves.
 - Soft-archive workflows for boards, lists and cards, with a permission-scoped archive bin and ordered restore actions.
 - Card editing for title, description, priority, due date and up to 50 validated checklist items.
@@ -37,7 +38,7 @@ frontend/
 backend/
   server.cjs            # Canonical API entry point
   routes/auth.js        # OTP registration, login and logout
-  routes/kanban.js      # Board/list/card API
+  routes/kanban.js      # Board/list/card/comment API
   middleware/auth.js    # Database-backed cookie authentication and CSRF
   middleware/rateLimit.js # Shared atomic rate limiting
   models/               # User, OTP, rate-limit, board, list and card schemas
@@ -125,6 +126,8 @@ npm run dev
 | POST | `/api/kanban/lists` | Board owner/member |
 | PUT/DELETE/POST restore | `/api/kanban/lists/:id` | Board owner/member |
 | GET | `/api/kanban/lists/:id/cards` | Board owner/member |
+| GET | `/api/kanban/cards/:id/comments` | Accessible active-card members; latest 100 |
+| POST | `/api/kanban/cards/:id/comments` | Workspace Owner/Admin/Editor/Commenter; legacy board owner/member |
 | POST | `/api/kanban/cards` | Board owner/member |
 | PUT/DELETE/POST restore | `/api/kanban/cards/:id` | Board owner/member |
 
@@ -146,8 +149,8 @@ CI also runs clean dependency installs, low-severity-or-higher dependency audit 
 This repository is not yet a production-certified service. Current limitations include:
 
 - Cookie sessions require HTTPS in production. If frontend and API are on different sites, configure `COOKIE_SAME_SITE=none`; browsers may still restrict third-party cookies, so a same-site custom domain is preferable.
-- Workspace board authorization is enforced by current membership on each request. The board directory supports local workspace filtering and search; these controls do not grant access, and the API remains authoritative. Commenter has no dedicated comment API yet. Refresh-token rotation, password recovery, MFA and audit history are not implemented yet.
-- API integration tests run against an ephemeral MongoDB replica set in CI. Playwright browser E2E tests cover login, email-OTP registration, protected dashboard access, Viewer read-only behavior, workspace board creation and directory filtering, and board/list/card/checklist workflows against mocked API responses. They validate browser/frontend behavior, not live SMTP delivery or the deployed MongoDB/API environment.
+- Workspace board authorization is enforced by current membership on each request. The board directory supports local workspace filtering and search; these controls do not grant access, and the API remains authoritative. Commenter can post card comments but cannot modify board content; Viewer can read comments only. Refresh-token rotation, password recovery, MFA and audit history are not implemented yet.
+- API integration tests run against an ephemeral MongoDB replica set in CI. Playwright browser E2E tests cover login, email-OTP registration, protected dashboard access, Viewer read-only behavior, workspace board creation and directory filtering, Commenter/Viewer comment permissions, and board/list/card/checklist workflows against mocked API responses. They validate browser/frontend behavior, not live SMTP delivery or the deployed MongoDB/API environment.
 - SMTP delivery, production database permissions, backups, TLS, monitoring and deployment configuration must be validated in the target environment.
 
 Do not use real sensitive information until these controls and the deployment environment have been independently verified.
