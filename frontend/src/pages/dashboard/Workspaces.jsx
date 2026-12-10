@@ -61,7 +61,7 @@ export default function Workspaces(){
 
   useEffect(()=>{
     let active=true;
-    if(!activeId){setMembers([]);return()=>{active=false;};}
+    if(!activeId)return()=>{active=false;};
     request('/api/workspaces/'+encodeURIComponent(activeId)+'/members')
       .then(data=>{if(active)setMembers(data.members||[]);})
       .catch(err=>{if(active)setError(err.message);});
