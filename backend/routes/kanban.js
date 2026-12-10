@@ -4,6 +4,7 @@ const auth = require('../middleware/auth');
 const Board = require('../models/Board');
 const List = require('../models/List');
 const Card = require('../models/Card');
+const CardComment = require('../models/CardComment');
 const Workspace = require('../models/Workspace');
 const { hasPermission } = require('../utils/workspacePermissions');
 const { canMutateBoards } = require('../utils/boardPermissions');
@@ -39,6 +40,15 @@ async function canEditContent(board, userId) {
   if (board.workspace) {
     const workspace = await Workspace.findById(board.workspace).select('owner members');
     return hasPermission(workspace, userId, 'createAndEditBoards');
+  }
+  return String(board.owner) === String(userId) ||
+    board.members.some((member) => String(member) === String(userId));
+}
+
+async function canCommentContent(board, userId) {
+  if (board.workspace) {
+    const workspace = await Workspace.findById(board.workspace).select('owner members');
+    return hasPermission(workspace, userId, 'comment');
   }
   return String(board.owner) === String(userId) ||
     board.members.some((member) => String(member) === String(userId));
@@ -140,7 +150,15 @@ router.get('/boards/:id/lists', async (req, res, next) => {
     const board = await accessibleBoard(req.params.id, req.user._id);
     if (!board) return res.status(404).json({ success: false, message: 'Board not found.' });
     const lists = await List.find({ board: board._id, isArchived: false }).sort({ position: 1 }).lean();
-    return res.json({ success: true, board: { _id: board._id, title: board.title, description: board.description, color: board.color }, lists });
+    return res.json({
+      success: true,
+      board: { _id: board._id, title: board.title, description: board.description, color: board.color },
+      permissions: {
+        canEdit: await canEditContent(board, req.user._id),
+        canComment: await canCommentContent(board, req.user._id)
+      },
+      lists
+    });
   } catch (error) { return next(error); }
 });
 
@@ -193,6 +211,42 @@ router.get('/lists/:id/cards', async (req, res, next) => {
     if (!list || !(await accessibleBoard(list.board, req.user._id))) return res.status(404).json({ success: false, message: 'List not found.' });
     const cards = await Card.find({ list: list._id, isArchived: false }).sort({ position: 1 }).lean();
     return res.json({ success: true, cards });
+  } catch (error) { return next(error); }
+});
+
+router.get('/cards/:id/comments', async (req, res, next) => {
+  try {
+    if (!isId(req.params.id)) return res.status(404).json({ success: false, message: 'Card not found.' });
+    const card = await Card.findOne({ _id: req.params.id, isArchived: false });
+    const list = card && await List.findOne({ _id: card.list, board: card.board, isArchived: false });
+    const board = card && list && await accessibleBoard(card.board, req.user._id);
+    if (!card || !list || !board) return res.status(404).json({ success: false, message: 'Card not found.' });
+    const comments = await CardComment.find({ card: card._id })
+      .sort({ createdAt: -1, _id: -1 }).limit(100)
+      .populate('author', 'fullName').lean();
+    return res.json({ success: true, comments });
+  } catch (error) { return next(error); }
+});
+
+router.post('/cards/:id/comments', async (req, res, next) => {
+  try {
+    if (!isId(req.params.id)) return res.status(404).json({ success: false, message: 'Card not found.' });
+    const body = typeof req.body?.body === 'string' ? req.body.body.trim() : '';
+    if (!body || body.length > 5000) {
+      return res.status(400).json({ success: false, message: 'Comment must contain 1–5000 characters.' });
+    }
+    const card = await Card.findOne({ _id: req.params.id, isArchived: false });
+    const list = card && await List.findOne({ _id: card.list, board: card.board, isArchived: false });
+    const board = card && list && await accessibleBoard(card.board, req.user._id);
+    if (!card || !list || !board) return res.status(404).json({ success: false, message: 'Card not found.' });
+    if (!(await canCommentContent(board, req.user._id))) {
+      return res.status(403).json({ success: false, message: 'Your workspace role cannot comment on this board.' });
+    }
+    const comment = await CardComment.create({
+      board: board._id, card: card._id, author: req.user._id, body
+    });
+    await comment.populate('author', 'fullName email');
+    return res.status(201).json({ success: true, comment });
   } catch (error) { return next(error); }
 });
 
