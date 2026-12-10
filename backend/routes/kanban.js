@@ -292,10 +292,10 @@ router.get('/archive', async (req, res, next) => {
     ]);
     return res.json({
       success: true,
-      boards: boards.filter((board) => board.isArchived).map((board) => ({
+      boards: await Promise.all(boards.filter((board) => board.isArchived).map(async (board) => ({
         _id: board._id, title: board.title, isArchived: true,
-        canRestore: String(board.owner) === String(req.user._id)
-      })),
+        canRestore: await canManageBoard(board, req.user._id)
+      }))),
       lists: archivedLists,
       cards: archivedCards
     });
