@@ -177,6 +177,16 @@ test('workspace board access follows live workspace roles across boards, lists a
     body: { title: 'Unauthorized board', workspaceId: '000000000000000000000001' }
   });
   assert.equal(forgedWorkspace.status, 404);
+  const viewerWorkspaceCreate = await request('/api/kanban/boards', {
+    method: 'POST', cookies: viewer.cookies, csrf: viewer.csrf,
+    body: { title: 'Viewer cannot create', workspaceId: workspace._id }
+  });
+  assert.equal(viewerWorkspaceCreate.status, 404);
+  const editorWorkspaceCreate = await request('/api/kanban/boards', {
+    method: 'POST', cookies: editor.cookies, csrf: editor.csrf,
+    body: { title: 'Editor-created board', workspaceId: workspace._id }
+  });
+  assert.equal(editorWorkspaceCreate.status, 201);
 
   for (const account of [editor, commenter, viewer]) {
     const visible = await request('/api/kanban/boards', { cookies: account.cookies });
