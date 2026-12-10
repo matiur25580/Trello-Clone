@@ -13,6 +13,9 @@ process.env.CORS_ORIGIN = 'http://localhost:5173';
 process.env.COOKIE_SAME_SITE = 'lax';
 process.env.COOKIE_SECURE = 'false';
 process.env.TRUST_PROXY_HOPS = '0';
+process.env.SMTP_HOST = 'localhost';
+process.env.SMTP_USER = 'workspace-test';
+process.env.SMTP_PASS = 'workspace-test';
 
 let sentInvitationText = '';
 const originalCreateTransport = nodemailer.createTransport;
