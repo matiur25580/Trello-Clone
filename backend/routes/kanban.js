@@ -218,8 +218,9 @@ router.get('/cards/:id/comments', async (req, res, next) => {
   try {
     if (!isId(req.params.id)) return res.status(404).json({ success: false, message: 'Card not found.' });
     const card = await Card.findOne({ _id: req.params.id, isArchived: false });
-    const board = card && await accessibleBoard(card.board, req.user._id);
-    if (!card || !board) return res.status(404).json({ success: false, message: 'Card not found.' });
+    const list = card && await List.findOne({ _id: card.list, board: card.board, isArchived: false });
+    const board = card && list && await accessibleBoard(card.board, req.user._id);
+    if (!card || !list || !board) return res.status(404).json({ success: false, message: 'Card not found.' });
     const comments = await CardComment.find({ card: card._id })
       .sort({ createdAt: -1, _id: -1 }).limit(100)
       .populate('author', 'fullName email').lean();
@@ -235,8 +236,9 @@ router.post('/cards/:id/comments', async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Comment must contain 1–5000 characters.' });
     }
     const card = await Card.findOne({ _id: req.params.id, isArchived: false });
-    const board = card && await accessibleBoard(card.board, req.user._id);
-    if (!card || !board) return res.status(404).json({ success: false, message: 'Card not found.' });
+    const list = card && await List.findOne({ _id: card.list, board: card.board, isArchived: false });
+    const board = card && list && await accessibleBoard(card.board, req.user._id);
+    if (!card || !list || !board) return res.status(404).json({ success: false, message: 'Card not found.' });
     if (!(await canCommentContent(board, req.user._id))) {
       return res.status(403).json({ success: false, message: 'Your workspace role cannot comment on this board.' });
     }
