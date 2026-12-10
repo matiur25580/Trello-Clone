@@ -35,6 +35,7 @@ Review the deployed service configuration against `render.yaml` and `backend/.en
 - `COOKIE_SAME_SITE`, `COOKIE_SECURE`, and `TRUST_PROXY_HOPS` match the actual topology. Trust only the known proxy hop count; do not guess.
 - SMTP host, port, TLS mode, sender identity, and credentials match the provider's documented configuration.
 - No production secret appears in build logs, deploy logs, browser bundles, source maps, CI output, or repository history.
+- Install backend dependencies from the committed lockfile with `npm ci`; keep dependency auditing in CI and remediate advisories before release rather than bypassing a failed audit.
 
 **Pass evidence:** redacted configuration review showing variable names and safe non-secret metadata only. Never attach secret values.
 
