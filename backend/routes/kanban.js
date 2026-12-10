@@ -284,7 +284,7 @@ router.delete('/cards/:id', async (req, res, next) => {
 router.get('/archive', async (req, res, next) => {
   try {
     const boards = (await visibleBoards(req.user._id, true))
-      .map(({ _id, title, isArchived, owner }) => ({ _id, title, isArchived, owner }));
+      .map(({ _id, title, isArchived, owner, workspace }) => ({ _id, title, isArchived, owner, workspace }));
     const boardIds = boards.map((board) => board._id);
     const [archivedLists, archivedCards] = await Promise.all([
       List.find({ board: { $in: boardIds }, isArchived: true }).select('_id title board').lean(),
