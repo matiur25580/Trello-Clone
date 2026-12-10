@@ -206,6 +206,49 @@ test('workspace board access follows live workspace roles across boards, lists a
   assert.equal(editorCardResponse.status, 201);
   const card = (await editorCardResponse.json()).card;
 
+  const commenterBoardAccess = await request('/api/kanban/boards/' + board._id + '/lists', { cookies: commenter.cookies });
+  assert.equal(commenterBoardAccess.status, 200);
+  assert.deepEqual((await commenterBoardAccess.json()).permissions, { canEdit: false, canComment: true });
+  const viewerBoardAccess = await request('/api/kanban/boards/' + board._id + '/lists', { cookies: viewer.cookies });
+  assert.equal(viewerBoardAccess.status, 200);
+  assert.deepEqual((await viewerBoardAccess.json()).permissions, { canEdit: false, canComment: false });
+
+  const emptyComments = await request('/api/kanban/cards/' + card._id + '/comments', { cookies: commenter.cookies });
+  assert.equal(emptyComments.status, 200);
+  assert.deepEqual((await emptyComments.json()).comments, []);
+
+  const emptyComment = await request('/api/kanban/cards/' + card._id + '/comments', {
+    method: 'POST', cookies: commenter.cookies, csrf: commenter.csrf, body: { body: '   ' }
+  });
+  assert.equal(emptyComment.status, 400);
+  const oversizedComment = await request('/api/kanban/cards/' + card._id + '/comments', {
+    method: 'POST', cookies: commenter.cookies, csrf: commenter.csrf, body: { body: 'x'.repeat(5001) }
+  });
+  assert.equal(oversizedComment.status, 400);
+
+  const postedComment = await request('/api/kanban/cards/' + card._id + '/comments', {
+    method: 'POST', cookies: commenter.cookies, csrf: commenter.csrf,
+    body: { body: 'This card needs an accessibility review.' }
+  });
+  assert.equal(postedComment.status, 201);
+  const comment = (await postedComment.json()).comment;
+  assert.equal(comment.body, 'This card needs an accessibility review.');
+  assert.equal(String(comment.author._id), String(commenter.user._id));
+
+  const viewerCommentDenied = await request('/api/kanban/cards/' + card._id + '/comments', {
+    method: 'POST', cookies: viewer.cookies, csrf: viewer.csrf,
+    body: { body: 'Viewer must not be able to comment.' }
+  });
+  assert.equal(viewerCommentDenied.status, 403);
+
+  const outsiderCommentRead = await request('/api/kanban/cards/' + card._id + '/comments', { cookies: (await createAccount('comment-outsider@workspace.test', 'Comment Outsider')).cookies });
+  assert.equal(outsiderCommentRead.status, 404);
+
+  const commentHistory = await request('/api/kanban/cards/' + card._id + '/comments', { cookies: commenter.cookies });
+  const commentHistoryData = await commentHistory.json();
+  assert.equal(commentHistoryData.comments.length, 1);
+  assert.equal(commentHistoryData.comments[0].body, 'This card needs an accessibility review.');
+
   for (const account of [commenter, viewer]) {
     const read = await request('/api/kanban/boards/' + board._id + '/lists', { cookies: account.cookies });
     assert.equal(read.status, 200);
