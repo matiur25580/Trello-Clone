@@ -8,7 +8,7 @@ const { ROLES, roleFor, hasPermission } = require('../utils/workspacePermissions
 const { sendWorkspaceInvitation } = require('../utils/sendWorkspaceInvitation');
 
 const router = express.Router();
-const emailPattern = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/;
+const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 router.use(auth());
 
 const validId = (value) => mongoose.isValidObjectId(value);
