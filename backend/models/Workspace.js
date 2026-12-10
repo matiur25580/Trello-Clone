@@ -9,7 +9,7 @@ const memberSchema = new mongoose.Schema({
 const invitationSchema = new mongoose.Schema({
   email: { type: String, required: true, lowercase: true, trim: true, maxlength: 254 },
   role: { type: String, enum: workspaceRole, required: true },
-  tokenHash: { type: String, required: true, select: false },
+  tokenHash: { type: String, required: true },
   invitedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   expiresAt: { type: Date, required: true },
   createdAt: { type: Date, default: Date.now }
