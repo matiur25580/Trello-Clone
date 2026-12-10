@@ -9,7 +9,7 @@ A Trello-inspired Kanban application built with React, Vite, Express and MongoDB
 - Short-lived JWT access tokens are stored in HttpOnly cookies, not browser local storage. Every protected request reloads the account from MongoDB and checks account status and token version.
 - State-changing cookie-authenticated requests require a matching CSRF cookie/header pair; logout revokes existing sessions by incrementing the account token version.
 - Authentication limits are stored atomically in MongoDB and shared across API instances; OTP and login routes have additional per-account limits.
-- Board ownership and explicit membership checks for all board/list/card reads and writes.
+- Legacy board ownership and explicit membership checks, plus live workspace-role authorization for workspace-scoped board/list/card operations.
 - Server-side field allowlists and same-board validation for card updates and moves.
 - Soft-archive workflows for boards, lists and cards, with a permission-scoped archive bin and ordered restore actions.
 - Card editing for title, description, priority, due date and up to 50 validated checklist items.
@@ -117,7 +117,7 @@ npm run dev
 | GET | `/api/auth/me` | Authenticated; returns current server-verified user |
 | POST | `/api/auth/logout` | Authenticated |
 | GET | `/api/kanban/boards` | Authenticated; active own/member boards only |
-| POST/PUT | `/api/kanban/boards`, `/api/kanban/boards/:id` | Authenticated; board owner/member for updates |
+| POST/PUT | `/api/kanban/boards`, `/api/kanban/boards/:id` | Authenticated; optional `workspaceId` on creation; workspace Owner/Admin/Editor can create/edit |
 | DELETE/POST restore | `/api/kanban/boards/:id`, `/api/kanban/boards/:id/restore` | Board owner only |
 | GET | `/api/kanban/archive` | Authenticated; archived records from accessible boards only |
 | GET | `/api/kanban/boards/:id/lists` | Board owner/member |
@@ -145,7 +145,7 @@ CI also runs clean dependency installs, low-severity-or-higher dependency audit 
 This repository is not yet a production-certified service. Current limitations include:
 
 - Cookie sessions require HTTPS in production. If frontend and API are on different sites, configure `COOKIE_SAME_SITE=none`; browsers may still restrict third-party cookies, so a same-site custom domain is preferable.
-- Workspace member invitation/management, granular board roles, refresh-token rotation, password recovery, MFA and audit history are not implemented yet.
+- Workspace board authorization is enforced by current membership on each request. The frontend still needs workspace selection when creating boards; Commenter has no dedicated comment API yet. Refresh-token rotation, password recovery, MFA and audit history are not implemented yet.
 - API integration tests run against an ephemeral MongoDB replica set in CI. Playwright browser E2E tests cover login, email-OTP registration, protected dashboard access, Viewer read-only behavior, and board/list/card/checklist workflows against mocked API responses. They validate browser/frontend behavior, not live SMTP delivery or the deployed MongoDB/API environment.
 - SMTP delivery, production database permissions, backups, TLS, monitoring and deployment configuration must be validated in the target environment.
 
