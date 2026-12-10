@@ -49,6 +49,7 @@ app.get('/health', (_req, res) => {
 
 app.use('/api/auth', authRateLimit, require('./routes/auth'));
 app.use('/api/kanban', require('./routes/kanban'));
+app.use('/api/workspaces', require('./routes/workspaces'));
 
 app.use((req, res) => res.status(404).json({ message: 'Route not found.' }));
 app.use((error, _req, res, _next) => {
