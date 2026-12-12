@@ -179,6 +179,49 @@ test('board creation can target an authorized workspace', async ({ page }) => {
   });
 });
 
+test('board directory filters by personal/workspace scope and searches board metadata', async ({ page }) => {
+  const state = await installApiMocks(page);
+  const productWorkspaceId = '64b000000000000000000020';
+  const readOnlyWorkspaceId = '64b000000000000000000021';
+  state.workspaces = [
+    { _id: productWorkspaceId, name: 'Product Team', role: 'Editor' },
+    { _id: readOnlyWorkspaceId, name: 'Research Group', role: 'Viewer' },
+  ];
+  state.boards = [
+    { _id: '64b000000000000000000030', title: 'Personal Roadmap', description: 'My private tasks', color: '#2563eb' },
+    { _id: '64b000000000000000000031', title: 'Workspace Roadmap', description: 'Quarterly delivery', workspace: productWorkspaceId, color: '#2563eb' },
+    { _id: '64b000000000000000000032', title: 'Research Backlog', description: 'Discovery work', workspace: readOnlyWorkspaceId, color: '#2563eb' },
+  ];
+  await page.goto('/login');
+  await page.getByLabel('Email or unique ID').fill(user.email);
+  await page.getByRole('textbox', { name: 'Password' }).fill('correct-horse-battery');
+  await page.getByRole('button', { name: 'Login' }).click();
+
+  await expect(page.getByRole('status').filter({ hasText: '3 of 3 boards' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Personal Roadmap/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Workspace Roadmap/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Research Backlog/ })).toContainText('Workspace: Research Group');
+
+  await page.getByLabel('Filter boards by workspace').selectOption(productWorkspaceId);
+  await expect(page.getByRole('button', { name: /Workspace Roadmap/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Personal Roadmap/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Research Backlog/ })).toHaveCount(0);
+
+  await page.getByLabel('Filter boards by workspace').selectOption('personal');
+  await expect(page.getByRole('button', { name: /Personal Roadmap/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Workspace Roadmap/ })).toHaveCount(0);
+
+  await page.getByLabel('Filter boards by workspace').selectOption('all');
+  await page.getByLabel('Search boards').fill('research');
+  await expect(page.getByRole('button', { name: /Research Backlog/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Personal Roadmap/ })).toHaveCount(0);
+  await page.getByLabel('Search boards').fill('no matching board');
+  await expect(page.getByText('No boards match these filters.')).toBeVisible();
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(page.getByRole('button', { name: /Personal Roadmap/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Research Backlog/ })).toBeVisible();
+});
+
 test('unauthenticated dashboard access redirects to login', async ({ page }) => {
   await installApiMocks(page, { authenticated: false });
   await page.goto('/dashboard');
