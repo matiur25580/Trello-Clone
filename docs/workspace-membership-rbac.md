@@ -37,5 +37,5 @@ All endpoints require an authenticated session and cookie-authenticated writes r
 - Workspace-scoped boards are visible only to current workspace members. Editor/Admin/Owner can create and edit boards, lists and cards; Commenter and Viewer are read-only until a dedicated comment API exists. Only Owner/Admin can archive or restore a workspace board.
 - Workspace membership is checked on every board/list/card request, so role changes and removals take effect immediately. Workspace-scoped boards do not fall back to legacy `Board.members` sharing.
 - Existing boards without a workspace retain their legacy owner/member authorization and are not migrated automatically.
-- The current frontend workspace screen manages members; selecting a workspace when creating a board is a separate frontend follow-up.
+- The dashboard board-creation form lists only workspaces where the current user has Owner, Admin or Editor access. Selecting one sends its `workspaceId`; leaving the selector on Personal board preserves legacy behavior. The backend remains authoritative and rechecks permission.
 - SMTP delivery must be configured and verified in the target environment. Do not treat mocked email tests as proof of live delivery.

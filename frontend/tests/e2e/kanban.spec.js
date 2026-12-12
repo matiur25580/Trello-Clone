@@ -15,6 +15,7 @@ async function installApiMocks(page, { authenticated = true, role = 'Member' } =
   const state = {
     authenticated,
     boards: [],
+    workspaces: [],
     lists: [],
     cards: [],
     otpRequested: false,
@@ -63,12 +64,15 @@ async function installApiMocks(page, { authenticated = true, role = 'Member' } =
     if (!state.authenticated) {
       return route.fulfill({ status: 401, contentType: 'application/json', body: '{"message":"Authentication required."}' });
     }
+    if (path === '/api/workspaces' && method === 'GET') {
+      return json({ success: true, workspaces: state.workspaces });
+    }
     if (path === '/api/kanban/boards' && method === 'GET') {
       return json({ success: true, boards: state.boards });
     }
     if (path === '/api/kanban/boards' && method === 'POST') {
       const body = request.postDataJSON();
-      const board = { _id: boardId, title: body.title, description: '', color: '#2563eb' };
+      const board = { _id: boardId, title: body.title, description: '', color: '#2563eb', ...(body.workspaceId ? { workspace: body.workspaceId } : {}) };
       state.boards = [board];
       return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ success: true, board }) });
     }
@@ -149,6 +153,30 @@ test('successful sign-in loads the authenticated board dashboard', async ({ page
   await expect(page.getByText('Member Dashboard | Browser Test User')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'My Boards' })).toBeVisible();
   await expect(page.getByText('No boards yet. Create your first board above.')).toBeVisible();
+});
+
+test('board creation can target an authorized workspace', async ({ page }) => {
+  const state = await installApiMocks(page);
+  state.workspaces = [
+    { _id: '64b000000000000000000010', name: 'Product Team', role: 'Editor' },
+    { _id: '64b000000000000000000011', name: 'Read-only Team', role: 'Viewer' },
+  ];
+  await page.goto('/login');
+  await page.getByLabel('Email or unique ID').fill(user.email);
+  await page.getByRole('textbox', { name: 'Password' }).fill('correct-horse-battery');
+  await page.getByRole('button', { name: 'Login' }).click();
+
+  await expect(page.getByLabel('Board workspace')).toBeVisible();
+  await expect(page.getByLabel('Board workspace').locator('option')).toHaveCount(2);
+  await page.getByLabel('New board title').fill('Workspace Roadmap');
+  await page.getByLabel('Board workspace').selectOption('64b000000000000000000010');
+  await page.getByRole('button', { name: '+ Create Board' }).click();
+
+  await expect(page.getByRole('button', { name: /Workspace Roadmap/ })).toBeVisible();
+  expect(state.boards[0]).toMatchObject({
+    title: 'Workspace Roadmap',
+    workspace: '64b000000000000000000010',
+  });
 });
 
 test('unauthenticated dashboard access redirects to login', async ({ page }) => {
