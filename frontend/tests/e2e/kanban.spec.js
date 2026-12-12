@@ -11,13 +11,14 @@ const boardId = '64b000000000000000000001';
 const listId = '64b000000000000000000002';
 const cardId = '64b000000000000000000003';
 
-async function installApiMocks(page, { authenticated = true, role = 'Member' } = {}) {
+async function installApiMocks(page, { authenticated = true, role = 'Member', workspacePermissions = null } = {}) {
   const state = {
     authenticated,
     boards: [],
     workspaces: [],
     lists: [],
     cards: [],
+    comments: [],
     otpRequested: false,
     registrationPayload: null,
   };
@@ -78,7 +79,7 @@ async function installApiMocks(page, { authenticated = true, role = 'Member' } =
     }
     if (path.endsWith(`/api/kanban/boards/${boardId}/lists`) && method === 'GET') {
       const board = state.boards.find(item => item._id === boardId);
-      return json({ success: true, board: { _id: boardId, title: board?.title || 'Project Alpha', description: board?.description || '', color: board?.color || '#2563eb' }, lists: state.lists });
+      return json({ success: true, board: { _id: boardId, title: board?.title || 'Project Alpha', description: board?.description || '', color: board?.color || '#2563eb' }, permissions: workspacePermissions || { canEdit: role !== 'Viewer', canComment: role !== 'Viewer' }, lists: state.lists });
     }
     if (path === `/api/kanban/boards/${boardId}` && method === 'PUT') {
       const body = request.postDataJSON();
@@ -93,6 +94,18 @@ async function installApiMocks(page, { authenticated = true, role = 'Member' } =
     }
     if (path === `/api/kanban/lists/${listId}/cards` && method === 'GET') {
       return json({ success: true, cards: state.cards });
+    }
+    if (path === `/api/kanban/cards/${cardId}/comments` && method === 'GET') {
+      return json({ success: true, comments: state.comments });
+    }
+    if (path === `/api/kanban/cards/${cardId}/comments` && method === 'POST') {
+      const body = request.postDataJSON();
+      if (!workspacePermissions?.canComment && role === 'Viewer') {
+        return route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ message: 'Your workspace role cannot comment on this board.' }) });
+      }
+      const comment = { _id: '64b000000000000000000040', body: body.body, author: { fullName: user.fullName }, createdAt: '2026-12-10T12:00:00.000Z' };
+      state.comments = [comment, ...state.comments];
+      return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ success: true, comment }) });
     }
     if (path === '/api/kanban/cards' && method === 'POST') {
       const body = request.postDataJSON();
@@ -240,6 +253,46 @@ test('Viewer accounts see board content without mutation controls', async ({ pag
   await expect(page.getByLabel('New list title')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Archive board' })).toHaveCount(0);
   await expect(page.getByText('Archive list')).toHaveCount(0);
+});
+
+test('workspace Commenter can post comments but cannot edit board content', async ({ page }) => {
+  const state = await installApiMocks(page, { workspacePermissions: { canEdit: false, canComment: true } });
+  state.boards = [{ _id: boardId, title: 'Comment-enabled board', description: '', color: '#2563eb', workspace: '64b000000000000000000010' }];
+  state.lists = [{ _id: listId, title: 'Review', board: boardId }];
+  state.cards = [{ _id: cardId, list: listId, board: boardId, title: 'Review release notes', description: '', priority: 'Medium', checklist: [] }];
+
+  await page.goto('/login');
+  await page.getByLabel('Email or unique ID').fill(user.email);
+  await page.getByRole('textbox', { name: 'Password' }).fill('correct-horse-battery');
+  await page.getByRole('button', { name: 'Login' }).click();
+  await page.getByRole('button', { name: /Comment-enabled board/ }).click();
+
+  await expect(page.getByText('Review release notes', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('New list title')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Edit' })).toHaveCount(0);
+  await expect(page.getByLabel('Comment on Review release notes')).toBeVisible();
+  await page.getByLabel('Comment on Review release notes').fill('Please confirm the final copy.');
+  await page.getByRole('button', { name: 'Post comment' }).click();
+  await expect(page.getByText('Please confirm the final copy.')).toBeVisible();
+  expect(state.comments).toHaveLength(1);
+});
+
+test('workspace Viewer can read comments but cannot post them', async ({ page }) => {
+  const state = await installApiMocks(page, { workspacePermissions: { canEdit: false, canComment: false } });
+  state.boards = [{ _id: boardId, title: 'Viewer board', description: '', color: '#2563eb', workspace: '64b000000000000000000010' }];
+  state.lists = [{ _id: listId, title: 'Backlog', board: boardId }];
+  state.cards = [{ _id: cardId, list: listId, board: boardId, title: 'Read documentation', priority: 'Low', checklist: [] }];
+  state.comments = [{ _id: '64b000000000000000000041', body: 'Existing discussion.', author: { fullName: 'Workspace Editor' }, createdAt: '2026-12-10T12:00:00.000Z' }];
+
+  await page.goto('/login');
+  await page.getByLabel('Email or unique ID').fill(user.email);
+  await page.getByRole('textbox', { name: 'Password' }).fill('correct-horse-battery');
+  await page.getByRole('button', { name: 'Login' }).click();
+  await page.getByRole('button', { name: /Viewer board/ }).click();
+
+  await expect(page.getByText('Existing discussion.')).toBeVisible();
+  await expect(page.getByLabel('Comment on Read documentation')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Post comment' })).toHaveCount(0);
 });
 
 test('board, list, card and checklist workflows work in the browser', async ({ page }) => {
