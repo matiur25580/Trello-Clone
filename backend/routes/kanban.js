@@ -4,6 +4,8 @@ const auth = require('../middleware/auth');
 const Board = require('../models/Board');
 const List = require('../models/List');
 const Card = require('../models/Card');
+const Workspace = require('../models/Workspace');
+const { hasPermission } = require('../utils/workspacePermissions');
 const { canMutateBoards } = require('../utils/boardPermissions');
 
 // All Kanban endpoints require authentication; write requests are also checked against the user's role.
@@ -19,19 +21,57 @@ router.use((req, res, next) => {
 const isId = (value) => mongoose.isValidObjectId(value);
 const cleanText = (value, max) => typeof value === 'string' ? value.trim().slice(0, max) : '';
 
-// A board is accessible to its owner and explicitly added members, but archived boards stay hidden.
+// Workspace-scoped boards use live workspace membership on every request. Legacy boards
+// (without workspace) retain their original owner/member access semantics.
 async function accessibleBoard(boardId, userId) {
   if (!isId(boardId)) return null;
-  return Board.findOne({
-    _id: boardId, isArchived: false,
-    $or: [{ owner: userId }, { members: userId }]
-  });
+  const board = await Board.findOne({ _id: boardId, isArchived: false });
+  if (!board) return null;
+  if (board.workspace) {
+    const workspace = await Workspace.findById(board.workspace).select('owner members');
+    return hasPermission(workspace, userId, 'read') ? board : null;
+  }
+  return String(board.owner) === String(userId) ||
+    board.members.some((member) => String(member) === String(userId)) ? board : null;
 }
 
-// Ownership-only lookup is used for actions such as archiving or restoring a board.
+async function canEditContent(board, userId) {
+  if (board.workspace) {
+    const workspace = await Workspace.findById(board.workspace).select('owner members');
+    return hasPermission(workspace, userId, 'createAndEditBoards');
+  }
+  return String(board.owner) === String(userId) ||
+    board.members.some((member) => String(member) === String(userId));
+}
+
+async function canManageBoard(board, userId) {
+  if (board.workspace) {
+    const workspace = await Workspace.findById(board.workspace).select('owner members');
+    return hasPermission(workspace, userId, 'manageWorkspace');
+  }
+  return String(board.owner) === String(userId);
+}
+
 async function ownedBoard(boardId, userId, archived = false) {
   if (!isId(boardId)) return null;
-  return Board.findOne({ _id: boardId, owner: userId, isArchived: archived });
+  const board = await Board.findOne({ _id: boardId, isArchived: archived });
+  return board && await canManageBoard(board, userId) ? board : null;
+}
+
+async function visibleBoards(userId, includeArchived = false) {
+  const archiveFilter = includeArchived ? {} : { isArchived: false };
+  const personal = await Board.find({
+    ...archiveFilter, workspace: null,
+    $or: [{ owner: userId }, { members: userId }]
+  }).lean();
+  const workspaces = await Workspace.find({
+    $or: [{ owner: userId }, { 'members.user': userId }]
+  }).select('_id').lean();
+  const workspaceIds = workspaces.map((workspace) => workspace._id);
+  const shared = workspaceIds.length
+    ? await Board.find({ ...archiveFilter, workspace: { $in: workspaceIds } }).lean()
+    : [];
+  return [...personal, ...shared].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 }
 
 router.delete('/boards/:id', async (req, res, next) => {
@@ -46,9 +86,7 @@ router.delete('/boards/:id', async (req, res, next) => {
 
 router.get('/boards', async (req, res, next) => {
   try {
-    const boards = await Board.find({
-      isArchived: false, $or: [{ owner: req.user._id }, { members: req.user._id }]
-    }).sort({ createdAt: -1 }).lean();
+    const boards = await visibleBoards(req.user._id);
     return res.json({ success: true, boards });
   } catch (error) { return next(error); }
 });
@@ -58,7 +96,19 @@ router.post('/boards', async (req, res, next) => {
     const title = cleanText(req.body?.title, 100);
     const description = cleanText(req.body?.description, 500);
     if (!title) return res.status(400).json({ success: false, message: 'Board title is required (max 100 characters).' });
-    const board = await Board.create({ title, description, owner: req.user._id });
+    const workspaceId = req.body?.workspaceId;
+    let workspace = null;
+    if (workspaceId !== undefined && workspaceId !== null && workspaceId !== '') {
+      if (!isId(workspaceId)) return res.status(400).json({ success: false, message: 'Invalid workspace.' });
+      workspace = await Workspace.findById(workspaceId);
+      if (!workspace || !hasPermission(workspace, req.user._id, 'createAndEditBoards')) {
+        return res.status(404).json({ success: false, message: 'Workspace not found.' });
+      }
+    }
+    const board = await Board.create({
+      title, description, owner: req.user._id,
+      ...(workspace ? { workspace: workspace._id } : {})
+    });
     return res.status(201).json({ success: true, message: 'Board created successfully.', board });
   } catch (error) { return next(error); }
 });
@@ -67,6 +117,9 @@ router.put('/boards/:id', async (req, res, next) => {
   try {
     const board = await accessibleBoard(req.params.id, req.user._id);
     if (!board) return res.status(404).json({ success: false, message: 'Board not found.' });
+    if (!(await canEditContent(board, req.user._id))) {
+      return res.status(403).json({ success: false, message: 'Your workspace role cannot edit boards.' });
+    }
     const body = req.body || {};
     if (!Object.hasOwn(body, 'title') && !Object.hasOwn(body, 'description')) {
       return res.status(400).json({ success: false, message: 'At least one board field is required.' });
@@ -98,6 +151,7 @@ router.post('/lists', async (req, res, next) => {
     if (!title || !isId(boardId)) return res.status(400).json({ success: false, message: 'A valid board and list title are required.' });
     const board = await accessibleBoard(boardId, req.user._id);
     if (!board) return res.status(404).json({ success: false, message: 'Board not found.' });
+    if (!(await canEditContent(board, req.user._id))) return res.status(403).json({ success: false, message: 'Your workspace role cannot create lists.' });
     const position = await List.countDocuments({ board: board._id, isArchived: false });
     const list = await List.create({ title, board: board._id, position });
     return res.status(201).json({ success: true, message: 'List created.', list });
@@ -108,7 +162,9 @@ router.put('/lists/:id', async (req, res, next) => {
   try {
     if (!isId(req.params.id)) return res.status(404).json({ success: false, message: 'List not found.' });
     const list = await List.findOne({ _id: req.params.id, isArchived: false });
-    if (!list || !(await accessibleBoard(list.board, req.user._id))) return res.status(404).json({ success: false, message: 'List not found.' });
+    const board = list && await accessibleBoard(list.board, req.user._id);
+    if (!list || !board) return res.status(404).json({ success: false, message: 'List not found.' });
+    if (!(await canEditContent(board, req.user._id))) return res.status(403).json({ success: false, message: 'Your workspace role cannot edit lists.' });
     const title = cleanText(req.body?.title, 100);
     if (!title) return res.status(400).json({ success: false, message: 'List title cannot be empty.' });
     list.title = title;
@@ -121,7 +177,9 @@ router.delete('/lists/:id', async (req, res, next) => {
   try {
     if (!isId(req.params.id)) return res.status(404).json({ success: false, message: 'List not found.' });
     const list = await List.findOne({ _id: req.params.id, isArchived: false });
-    if (!list || !(await accessibleBoard(list.board, req.user._id))) return res.status(404).json({ success: false, message: 'List not found.' });
+    const board = list && await accessibleBoard(list.board, req.user._id);
+    if (!list || !board) return res.status(404).json({ success: false, message: 'List not found.' });
+    if (!(await canEditContent(board, req.user._id))) return res.status(403).json({ success: false, message: 'Your workspace role cannot archive lists.' });
     list.isArchived = true;
     await list.save();
     return res.json({ success: true, message: 'List archived. Its cards are retained and hidden with the list.' });
@@ -144,7 +202,9 @@ router.post('/cards', async (req, res, next) => {
     const title = cleanText(req.body?.title, 200);
     if (!title || !isId(listId)) return res.status(400).json({ success: false, message: 'A valid list and card title are required.' });
     const list = await List.findOne({ _id: listId, isArchived: false });
-    if (!list || !(await accessibleBoard(list.board, req.user._id))) return res.status(404).json({ success: false, message: 'List not found.' });
+    const board = list && await accessibleBoard(list.board, req.user._id);
+    if (!list || !board) return res.status(404).json({ success: false, message: 'List not found.' });
+    if (!(await canEditContent(board, req.user._id))) return res.status(403).json({ success: false, message: 'Your workspace role cannot create cards.' });
     const position = await Card.countDocuments({ list: list._id, isArchived: false });
     const card = await Card.create({
       title, list: list._id, board: list.board,
@@ -160,7 +220,9 @@ router.put('/cards/:id', async (req, res, next) => {
   try {
     if (!isId(req.params.id)) return res.status(404).json({ success: false, message: 'Card not found.' });
     const card = await Card.findOne({ _id: req.params.id, isArchived: false });
-    if (!card || !(await accessibleBoard(card.board, req.user._id))) return res.status(404).json({ success: false, message: 'Card not found.' });
+    const board = card && await accessibleBoard(card.board, req.user._id);
+    if (!card || !board) return res.status(404).json({ success: false, message: 'Card not found.' });
+    if (!(await canEditContent(board, req.user._id))) return res.status(403).json({ success: false, message: 'Your workspace role cannot edit cards.' });
     const body = req.body || {};
     if (Object.hasOwn(body, 'title')) {
       const title = cleanText(body.title, 200);
@@ -210,7 +272,9 @@ router.delete('/cards/:id', async (req, res, next) => {
   try {
     if (!isId(req.params.id)) return res.status(404).json({ success: false, message: 'Card not found.' });
     const card = await Card.findOne({ _id: req.params.id, isArchived: false });
-    if (!card || !(await accessibleBoard(card.board, req.user._id))) return res.status(404).json({ success: false, message: 'Card not found.' });
+    const board = card && await accessibleBoard(card.board, req.user._id);
+    if (!card || !board) return res.status(404).json({ success: false, message: 'Card not found.' });
+    if (!(await canEditContent(board, req.user._id))) return res.status(403).json({ success: false, message: 'Your workspace role cannot archive cards.' });
     card.isArchived = true;
     await card.save();
     return res.json({ success: true, message: 'Card archived.' });
@@ -219,8 +283,8 @@ router.delete('/cards/:id', async (req, res, next) => {
 
 router.get('/archive', async (req, res, next) => {
   try {
-    const boards = await Board.find({ $or: [{ owner: req.user._id }, { members: req.user._id }] })
-       .select('_id title isArchived owner').lean();
+    const boards = (await visibleBoards(req.user._id, true))
+      .map(({ _id, title, isArchived, owner, workspace }) => ({ _id, title, isArchived, owner, workspace }));
     const boardIds = boards.map((board) => board._id);
     const [archivedLists, archivedCards] = await Promise.all([
       List.find({ board: { $in: boardIds }, isArchived: true }).select('_id title board').lean(),
@@ -228,10 +292,10 @@ router.get('/archive', async (req, res, next) => {
     ]);
     return res.json({
       success: true,
-      boards: boards.filter((board) => board.isArchived).map((board) => ({
+      boards: await Promise.all(boards.filter((board) => board.isArchived).map(async (board) => ({
         _id: board._id, title: board.title, isArchived: true,
-        canRestore: String(board.owner) === String(req.user._id)
-      })),
+        canRestore: await canManageBoard(board, req.user._id)
+      }))),
       lists: archivedLists,
       cards: archivedCards
     });
@@ -253,9 +317,9 @@ router.post('/lists/:id/restore', async (req, res, next) => {
   try {
     if (!isId(req.params.id)) return res.status(404).json({ success: false, message: 'List not found.' });
     const list = await List.findOne({ _id: req.params.id, isArchived: true });
-    if (!list || !(await accessibleBoard(list.board, req.user._id))) {
-      return res.status(404).json({ success: false, message: 'Archived list not found or its board is still archived.' });
-    }
+    const board = list && await accessibleBoard(list.board, req.user._id);
+    if (!list || !board) return res.status(404).json({ success: false, message: 'Archived list not found or its board is still archived.' });
+    if (!(await canEditContent(board, req.user._id))) return res.status(403).json({ success: false, message: 'Your workspace role cannot restore lists.' });
     list.isArchived = false;
     list.position = await List.countDocuments({ board: list.board, isArchived: false });
     await list.save();
@@ -267,9 +331,9 @@ router.post('/cards/:id/restore', async (req, res, next) => {
   try {
     if (!isId(req.params.id)) return res.status(404).json({ success: false, message: 'Card not found.' });
     const card = await Card.findOne({ _id: req.params.id, isArchived: true });
-    if (!card || !(await accessibleBoard(card.board, req.user._id))) {
-      return res.status(404).json({ success: false, message: 'Archived card not found or its board is still archived.' });
-    }
+    const board = card && await accessibleBoard(card.board, req.user._id);
+    if (!card || !board) return res.status(404).json({ success: false, message: 'Archived card not found or its board is still archived.' });
+    if (!(await canEditContent(board, req.user._id))) return res.status(403).json({ success: false, message: 'Your workspace role cannot restore cards.' });
     const list = await List.findOne({ _id: card.list, board: card.board, isArchived: false });
     if (!list) return res.status(409).json({ success: false, message: 'Restore the card’s list before restoring this card.' });
     card.isArchived = false;

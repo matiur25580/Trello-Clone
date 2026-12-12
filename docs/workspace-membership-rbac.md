@@ -27,11 +27,15 @@ All endpoints require an authenticated session and cookie-authenticated writes r
 - `DELETE /api/workspaces/:workspaceId/members/:userId` — owner/admin can remove members subject to role hierarchy; a member may leave; owner cannot be removed.
 - `DELETE /api/workspaces/:workspaceId/invitations/:invitationId` — revoke a pending invitation.
 
-## Security and rollout boundaries
+## Workspace-scoped board authorization\n\n- `POST /api/kanban/boards` accepts optional `workspaceId`; omitting it creates a legacy personal board.\n- `GET /api/kanban/boards` includes personal boards and boards from workspaces the current user belongs to.\n- Board, list and card read/write/restore/archive operations resolve the board and check its current workspace role on each request.\n- Workspace board creation and content editing require `createAndEditBoards`; archiving/restoring a workspace board requires `manageWorkspace`.\n\n## Security and rollout boundaries
 
 - Invitation tokens use 256 bits of random entropy; only a SHA-256 digest is persisted.
 - Acceptance checks authenticated email equality, expiry, membership duplication and consumes the invitation atomically in one workspace document update.
 - Invitation delivery failure removes the newly-created invitation record.
 - Workspace IDs are authorization-scoped on every read/write; unauthorized workspace access returns 404.
-- No existing board is automatically attached to a workspace in this milestone. Board-level RBAC integration and frontend member-management UI are follow-up work.
+- Boards created with `POST /api/kanban/boards` may include `workspaceId`. The server verifies live membership and the `createAndEditBoards` permission; client-supplied ownership or member IDs are ignored.
+- Workspace-scoped boards are visible only to current workspace members. Editor/Admin/Owner can create and edit boards, lists and cards; Commenter and Viewer are read-only until a dedicated comment API exists. Only Owner/Admin can archive or restore a workspace board.
+- Workspace membership is checked on every board/list/card request, so role changes and removals take effect immediately. Workspace-scoped boards do not fall back to legacy `Board.members` sharing.
+- Existing boards without a workspace retain their legacy owner/member authorization and are not migrated automatically.
+- The current frontend workspace screen manages members; selecting a workspace when creating a board is a separate frontend follow-up.
 - SMTP delivery must be configured and verified in the target environment. Do not treat mocked email tests as proof of live delivery.
